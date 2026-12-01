@@ -56,6 +56,7 @@ function openNewCustomerWizard(){
   document.getElementById('wizBedUse2').value='Hybrid';
   document.getElementById('wizPreferredBed').value='Any Bed';
   document.getElementById('wizWaiverSigned').value='false';
+  document.getElementById('wizNewWaiverSigned').value='false';
   wizResetPartnerFields();
   document.getElementById('wizIdChecked').value='false';
   document.getElementById('wizUvAllowed').value='false';
@@ -389,7 +390,7 @@ async function wizCreateAccount(){
       dob=document.getElementById('wizDob').value,phone=document.getElementById('wizPhone').value.trim(),
       email=document.getElementById('wizEmail').value.trim(),address=document.getElementById('wizAddress').value.trim(),
       bedUse=document.getElementById('wizBedUse').value,preferredBed=document.getElementById('wizPreferredBed').value,
-      waiverSigned=document.getElementById('wizWaiverSigned').value==='true',
+      waiverSigned=document.getElementById('wizWaiverSigned').value==='true',newWaiverSigned=document.getElementById('wizNewWaiverSigned').value==='true',
       idChecked=document.getElementById('wizIdChecked').value==='true',idCheckedDate=document.getElementById('wizIdDate').value||null,
       uvAllowed=document.getElementById('wizUvAllowed').value==='true',
       verifiedBy=idChecked?[...document.querySelectorAll('.wizVerifiedByCheck:checked')].map(el=>el.value):[],
@@ -405,7 +406,7 @@ async function wizCreateAccount(){
   let btn=document.getElementById('wizCreateAccountBtn');btn.disabled=true;btn.textContent='Creating...';
   try{
     let payload={first_name:first,last_name:last,date_of_birth:dob,phone_number:phone||null,email:email||null,address:address||null,
-      intends_uv_or_injectables:true,id_checked:idChecked,id_checked_date:idCheckedDate,uv_allowed:uvAllowed,waiver_signed_present:waiverSigned,
+      intends_uv_or_injectables:true,id_checked:idChecked,id_checked_date:idCheckedDate,uv_allowed:uvAllowed,waiver_signed_present:waiverSigned,new_waiver_signed:newWaiverSigned,
       bed_use:bedUse,preferred_bed:preferredBed,bed_demo_provided:false,verified_by:verifiedBy,skin_type:wizSelectedSkinType,general_health_notes:healthNotes||null,
       apply_partner_discount:document.getElementById('wizApplyPartner').value==='true'&&!!document.getElementById('wizPartnerId').value,
       partner_discount_id:document.getElementById('wizApplyPartner').value==='true'?(document.getElementById('wizPartnerId').value||null):null};
