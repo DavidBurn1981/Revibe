@@ -81,14 +81,20 @@ function getDailyTakings(dateKey){return (data.dailyTakings||[]).find(x=>x.date=
 // ---- Revenue target -------------------------------------------------------
 // Revenue that counts towards the monthly revenue target: ALL revenue - cash + bed card +
 // treatments card + online sales.
+// From 1 Dec 2026 there is only one business / one card machine, so everything sits in a single pot (the
+// old "Sunbed" side). Days before that keep their original Treatments / Sunbed split.
+const SINGLE_POT_FROM='2026-12-01';
+function isSinglePot(key){return String(key||'')>=SINGLE_POT_FROM}
+function setPotTileVisible(id,show){let el=document.getElementById(id);if(!el)return;let t=el.closest('.headerKpiTile')||el.closest('.bedSessionsKpi')||el.closest('.revenueMetric')||el.parentElement;if(t)t.style.display=show?'':'none'}
+function setPotLabel(id,text){let el=document.getElementById(id);if(!el)return;let l=(el.closest('.headerKpiTile')||el.closest('.bedSessionsKpi')||el.closest('.revenueMetric')||el.parentElement)?.querySelector('.label');if(l)l.textContent=text}
 function revenueForTargetOnDate(key){
   let cash,bed,treat;
   if(key===localDateKey()){
     // Today is still in progress - live from actual purchases (same as the End of Day panel).
     let purchases=(data.customerPurchases||[]).filter(p=>p.date===key),payg=paygSessionTotalsForDay(key);
     cash=purchases.reduce((s,p)=>s+p.glowStudioCashAmount+p.treatmentsCashAmount,0)+payg.cash;
-    bed=purchases.reduce((s,p)=>s+p.glowStudioCardAmount,0);
-    treat=purchases.reduce((s,p)=>s+p.treatmentsCardAmount,0)+payg.card;
+    bed=purchases.reduce((s,p)=>s+p.glowStudioCardAmount,0)+(isSinglePot(key)?payg.card:0);
+    treat=purchases.reduce((s,p)=>s+p.treatmentsCardAmount,0)+(isSinglePot(key)?0:payg.card);
   }else{
     let row=getDailyTakings(key);cash=+row?.cash||0;bed=+row?.bedCard||0;treat=+row?.treatmentsCard||0;
   }
@@ -138,8 +144,8 @@ function renderDailyTakings(){
     let purchasesForDay=(data.customerPurchases||[]).filter(p=>p.date===key);
     let paygForDay=paygSessionTotalsForDay(key);
     cashValue=purchasesForDay.reduce((s,p)=>s+p.glowStudioCashAmount+p.treatmentsCashAmount,0)+paygForDay.cash;
-    treatmentsCardValue=purchasesForDay.reduce((s,p)=>s+p.treatmentsCardAmount,0)+paygForDay.card;
-    bedCardValue=purchasesForDay.reduce((s,p)=>s+p.glowStudioCardAmount,0);
+    treatmentsCardValue=purchasesForDay.reduce((s,p)=>s+p.treatmentsCardAmount,0)+(isSinglePot(key)?0:paygForDay.card);
+    bedCardValue=purchasesForDay.reduce((s,p)=>s+p.glowStudioCardAmount,0)+(isSinglePot(key)?paygForDay.card:0);
   }else{
     // Past days are already finalised - respect whatever was saved (including any manual
     // till-reconciliation correction staff made at the time) rather than recalculating over it.
@@ -151,6 +157,9 @@ function renderDailyTakings(){
   let onlineTakenEl=document.getElementById('dailyOnlineSalesTaken');
   if(onlineTakenEl)onlineTakenEl.value=onlineSalesForDate(key).reduce((s,o)=>s+o.amount,0).toFixed(2);
   document.getElementById('dailyFridgeReading').value=row?.fridgeReading===''||row?.fridgeReading===undefined||row?.fridgeReading===null?'':row.fridgeReading;document.getElementById('dailyGoogleReviews').value=row?.googleReviews===''||row?.googleReviews===undefined||row?.googleReviews===null?'':row.googleReviews;document.getElementById('dailyFacebookReviews').value=row?.facebookReviews===''||row?.facebookReviews===undefined||row?.facebookReviews===null?'':row.facebookReviews;document.getElementById('dailyEndOfDayNotes').value=row?.endOfDayNotes||'';updateDailyTakingsTotal();
+  {let single=isSinglePot(key),tf=document.getElementById('dailyTreatmentsCardTaken'),bf=document.getElementById('dailyBedCardTaken');
+   if(tf&&tf.parentElement)tf.parentElement.style.display=single?'none':'';
+   if(bf&&bf.parentElement){let l=bf.parentElement.querySelector('label');if(l){if(!l.dataset.orig)l.dataset.orig=l.textContent;l.textContent=single?'Card Taken (£)':l.dataset.orig}}}
   let canEdit=hasRolePermission('daily_session_tracker','edit');['dailyCashTaken','dailyTreatmentsCardTaken','dailyBedCardTaken','dailyFridgeReading','dailyGoogleReviews','dailyFacebookReviews','dailyEndOfDayNotes'].forEach(id=>document.getElementById(id).readOnly=!canEdit);document.getElementById('saveDailyTakingsBtn').style.display=canEdit?'inline-block':'none';
 }
 async function saveDailyTakings(){if(!requireRolePermission('daily_session_tracker','edit'))return;let key=document.getElementById('dailyTakingsDate').value||localDateKey(),cash=+document.getElementById('dailyCashTaken').value,treatments=+document.getElementById('dailyTreatmentsCardTaken').value,beds=+document.getElementById('dailyBedCardTaken').value,fridgeRaw=document.getElementById('dailyFridgeReading').value,fridge=fridgeRaw===''?null:+fridgeRaw,googleRaw=document.getElementById('dailyGoogleReviews').value,facebookRaw=document.getElementById('dailyFacebookReviews').value,endOfDayNotes=document.getElementById('dailyEndOfDayNotes').value.trim(),err=document.getElementById('dailyTakingsError'),btn=document.getElementById('saveDailyTakingsBtn');err.style.display='none';let missingFields=[];if(googleRaw==='')missingFields.push('Google Reviews');if(facebookRaw==='')missingFields.push('Facebook Reviews');if(missingFields.length){alert(`You have not entered data into ${missingFields.join(', ')}. Please do this before being able to save`);return}let googleReviews=+googleRaw,facebookReviews=+facebookRaw;if([cash,treatments,beds].some(x=>!Number.isFinite(x)||x<0)){err.textContent='Please enter valid takings amounts.';err.style.display='block';return}if(fridge!==null&&!Number.isFinite(fridge)){err.textContent='Please enter a valid Fridge Reading.';err.style.display='block';return}if(!Number.isFinite(googleReviews)||googleReviews<0){err.textContent='Please enter a valid number of Google Reviews.';err.style.display='block';return}if(!Number.isFinite(facebookReviews)||facebookReviews<0){err.textContent='Please enter a valid number of Facebook Reviews.';err.style.display='block';return}btn.disabled=true;btn.textContent='Saving...';try{let {error}=await sb.from('daily_takings').upsert({takings_date:key,cash_taken:cash,treatments_card_taken:treatments,bed_card_taken:beds,fridge_reading:fridge,google_reviews:googleReviews,facebook_reviews:facebookReviews,end_of_day_notes:endOfDayNotes||null,updated_at:new Date().toISOString()},{onConflict:'takings_date'});if(error)throw error;await loadLiveData();renderDailyTakings();renderPerformanceReporting()}catch(e){err.textContent=e.message||'Could not save Daily Takings.';err.style.display='block'}finally{btn.disabled=false;btn.textContent='Save Daily Takings'}}
@@ -236,9 +245,10 @@ function renderBedTracker(){
   let headerCashEl=document.getElementById('headerCashValue');
   if(headerCashEl)headerCashEl.textContent=`£${(purchasesToday.reduce((s,p)=>s+p.glowStudioCashAmount+p.treatmentsCashAmount,0)+paygToday.cash).toFixed(2)}`;
   let headerTreatmentsCardEl=document.getElementById('headerTreatmentsCardValue');
-  if(headerTreatmentsCardEl)headerTreatmentsCardEl.textContent=`£${(purchasesToday.reduce((s,p)=>s+p.treatmentsCardAmount,0)+paygToday.card).toFixed(2)}`;
+  if(headerTreatmentsCardEl)headerTreatmentsCardEl.textContent=`£${(purchasesToday.reduce((s,p)=>s+p.treatmentsCardAmount,0)+(isSinglePot(todayKey)?0:paygToday.card)).toFixed(2)}`;
+  setPotTileVisible('headerTreatmentsCardValue',!isSinglePot(todayKey));setPotLabel('headerBedCardValue',isSinglePot(todayKey)?'Total Card':'Total Sunbed Card');
   let headerBedCardEl=document.getElementById('headerBedCardValue');
-  if(headerBedCardEl)headerBedCardEl.textContent=`£${purchasesToday.reduce((s,p)=>s+p.glowStudioCardAmount,0).toFixed(2)}`;
+  if(headerBedCardEl)headerBedCardEl.textContent=`£${(purchasesToday.reduce((s,p)=>s+p.glowStudioCardAmount,0)+(isSinglePot(todayKey)?paygToday.card:0)).toFixed(2)}`;
   // Online sales (weekly passes, memberships bought through the portal) get their
   // own figure here, and are also folded into Total Purchases below - but they
   // stay out of Total Sunbed Card, which is till/card takings only.
@@ -797,9 +807,13 @@ function renderDailySessionsPurchases(key){
   let treatmentsTotal=rows.reduce((s,p)=>s+(p.treatmentsTotal||0),0);
   let glowStudioTotal=rows.reduce((s,p)=>s+(p.glowStudioTotal||0),0);
   let treatmentsTotalEl=document.getElementById('dailySessionsTreatmentsTotalValue');
-  if(treatmentsTotalEl)treatmentsTotalEl.textContent=`£${(treatmentsTotal+paygForPurchasesTotal.cash+paygForPurchasesTotal.card).toFixed(2)}`;
+  let singlePot=isSinglePot(key);
+  if(treatmentsTotalEl)treatmentsTotalEl.textContent=`£${(treatmentsTotal+(singlePot?0:paygForPurchasesTotal.cash+paygForPurchasesTotal.card)).toFixed(2)}`;
   let glowStudioTotalEl=document.getElementById('dailySessionsGlowStudioTotalValue');
-  if(glowStudioTotalEl)glowStudioTotalEl.textContent=`£${glowStudioTotal.toFixed(2)}`;
+  if(glowStudioTotalEl)glowStudioTotalEl.textContent=`£${(glowStudioTotal+(singlePot?paygForPurchasesTotal.cash+paygForPurchasesTotal.card:0)).toFixed(2)}`;
+  setPotTileVisible('dailySessionsTreatmentsTotalValue',!singlePot);
+  setPotLabel('dailySessionsTreatmentsTotalValue','Total Treatments (incl. Pay As You Go)');
+  setPotLabel('dailySessionsGlowStudioTotalValue',singlePot?'Total Shop Sales (incl. Pay As You Go)':'Total Glow Studio');
   // Bottom panel must tally with the top "Total Purchases": shop purchases
   // (Treatments + Glow Studio) + pay-as-you-go sessions + online sales.
   let paygDayTotal=paygForPurchasesTotal.cash+paygForPurchasesTotal.card;
@@ -824,11 +838,18 @@ function renderDailySessionsPurchases(key){
     let customerLabel=customer?`<a href='javascript:void(0)' onclick="event.stopPropagation();openCustomer('${customer.id}')" style='color:var(--pink);text-decoration:underline'>${escapeHtml(customer.firstName)} ${escapeHtml(customer.lastName)}</a>`:'—';
     return {sortKey:o.createdAt||'',html:`<tr><td>${timeLabel}</td><td>Online</td><td>${customerLabel}</td><td>${escapeHtml(o.item)}</td><td>—</td><td>—</td><td>—</td><td>£${o.amount.toFixed(2)}</td><td><b>£${o.amount.toFixed(2)}</b></td></tr>`};
   });
-  let paygRowsHtml=paygDayTotal>0?[{sortKey:'',html:`<tr><td>—</td><td>Shop</td><td>—</td><td>Pay As You Go sessions (all customers)</td><td>£${paygForPurchasesTotal.cash.toFixed(2)}</td><td>£${paygDayTotal.toFixed(2)}</td><td>—</td><td>—</td><td><b>£${paygDayTotal.toFixed(2)}</b></td></tr>`}]:[];
+  let paygRowsHtml=paygDayTotal>0?[{sortKey:'',html:`<tr><td>—</td><td>Shop</td><td>—</td><td>Pay As You Go sessions (all customers)</td><td>£${paygForPurchasesTotal.cash.toFixed(2)}</td>${singlePot?`<td>—</td><td>£${paygDayTotal.toFixed(2)}</td>`:`<td>£${paygDayTotal.toFixed(2)}</td><td>—</td>`}<td>—</td><td><b>£${paygDayTotal.toFixed(2)}</b></td></tr>`}]:[];
   let allRowsHtml=[...shopRowsHtml,...onlineRowsHtml,...paygRowsHtml].sort((a,b)=>b.sortKey.localeCompare(a.sortKey)).map(r=>r.html).join('');
 
   table.innerHTML='<tr><th>Time</th><th>Channel</th><th>Customer</th><th>Items</th><th>Cash</th><th>Revibe Treatments</th><th>Revibe Glow Studio</th><th>Online Sales</th><th>Grand Total</th></tr>'+
     (allRowsHtml||`<tr><td colspan='9' class='muted' style='text-align:center;padding:24px'>No purchases recorded for this day.</td></tr>`);
+  if(singlePot){
+    // One business from 1 Dec: drop the separate Treatments column and call the remaining one "Sales".
+    table.querySelectorAll('tr').forEach(tr=>{
+      if(tr.children.length===9){tr.removeChild(tr.children[5]);if(tr.children[5]&&tr.children[5].tagName==='TH')tr.children[5].textContent='Sales'}
+      else if(tr.children.length===1&&tr.children[0].colSpan===9)tr.children[0].colSpan=8;
+    });
+  }
 }
 // For each session on the given day, the number of days since that customer's previous session in the system
 // (null = no previous session). Only sessions linked to a customer account can be matched.
@@ -887,8 +908,9 @@ function renderDailySessionsPage(key){
   let paygForDay=paygSessionTotalsForDay(key);
   let onlineForDay=onlineSalesForDate(key).reduce((s,o)=>s+o.amount,0);
   let cashFromPurchases=purchasesForDay.reduce((s,p)=>s+p.glowStudioCashAmount+p.treatmentsCashAmount,0)+paygForDay.cash;
-  let treatmentsCardFromPurchases=purchasesForDay.reduce((s,p)=>s+p.treatmentsCardAmount,0)+paygForDay.card;
-  let bedCardFromPurchases=purchasesForDay.reduce((s,p)=>s+p.glowStudioCardAmount,0);
+  let treatmentsCardFromPurchases=purchasesForDay.reduce((s,p)=>s+p.treatmentsCardAmount,0)+(isSinglePot(key)?0:paygForDay.card);
+  let bedCardFromPurchases=purchasesForDay.reduce((s,p)=>s+p.glowStudioCardAmount,0)+(isSinglePot(key)?paygForDay.card:0);
+  setPotTileVisible('dailySessionsTreatmentsCardValue',!isSinglePot(key));setPotLabel('dailySessionsBedCardValue',isSinglePot(key)?'Total Card':'Total Sunbed Card');
   let cashEl=document.getElementById('dailySessionsCashValue');
   if(cashEl)cashEl.textContent=`£${cashFromPurchases.toFixed(2)}`;
   let treatmentsCardEl=document.getElementById('dailySessionsTreatmentsCardValue');
