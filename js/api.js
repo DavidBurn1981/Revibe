@@ -42,7 +42,17 @@ async function loadAllBedSessions(){
 
   return {data:allRows,error:null};
 }
+// If this browser has quietly lost its staff sign-in (e.g. it expired), the shop would carry on as an anonymous
+// visitor: saves could go through but the screen could not refresh. Stop and ask for a fresh sign-in instead.
+async function requireStaffSignIn(){
+  let {data:{session}}=await sb.auth.getSession();
+  if(session)return true;
+  alert('Your REVIBE sign-in has expired, so the page will now reload and ask you to sign in again. If you were just recording something, check it did not save before re-entering it.');
+  location.reload();
+  return false;
+}
 async function loadLiveData(){
+  if(!(await requireStaffSignIn()))throw new Error('Signed out');
   let [products,treatments,treatmentGroupings,renters,renterProducts,clinics,bookings,beds,sunbeds,sessions,staffMembers,staffShifts,monthlyTargets,monthlyReviewCounts,holidayRequests,dailyTakings,orders,financeOutgoings,customers,tanningProducts,customerTransactions,hours,hist,businessPlannerActions,staffRotas,apartmentCleaningTasks,customerPurchases,customerPurchaseItems,apartments,apartmentBookings,subscriptionEvents,subscriptionProductConfig]=await Promise.all([
     loadAllRows('products','*',[['name',true]]),
     loadAllRows('treatments','*',[['name',true]]),
@@ -135,6 +145,27 @@ async function loadLiveData(){
     effectiveFrom:x.effective_from,
     effectiveTo:x.effective_to
   }));
+  addUnsavedPaygToTakings();
+}
+// Pay As You Go money only reaches the saved daily takings when someone presses Save at the end of the day.
+// Any day from 28 Nov 2026 that has NOT been saved that way (no Google/Facebook review counts, which the Save
+// button insists on) is topped up here, in memory only, with that day's PAYG so every total, month view and
+// target figure counts it. Nothing is written to the database; a proper end-of-day Save replaces these figures.
+const PAYG_AUTO_FROM='2026-11-28';
+function addUnsavedPaygToTakings(){
+  try{
+    let days=[...new Set((data.bedSessions||[]).filter(s=>s.date>=PAYG_AUTO_FROM&&((+s.cashMinutes||0)+(+s.cardMinutes||0))>0).map(s=>s.date))];
+    days.forEach(key=>{
+      let row=(data.dailyTakings||[]).find(x=>x.date===key);
+      if(row&&row.googleReviews!==''&&row.googleReviews!==null&&row.googleReviews!==undefined)return; // already saved at end of day
+      let payg=paygSessionTotalsForDay(key);
+      if(!(payg.cash>0||payg.card>0))return;
+      if(!row){row={id:null,date:key,cash:0,treatmentsCard:0,bedCard:0,fridgeReading:'',googleReviews:'',facebookReviews:'',endOfDayNotes:''};data.dailyTakings.push(row)}
+      row.cash=Math.round((row.cash+payg.cash)*100)/100;
+      if(isSinglePot(key))row.bedCard=Math.round((row.bedCard+payg.card)*100)/100;else row.treatmentsCard=Math.round((row.treatmentsCard+payg.card)*100)/100;
+      row.paygAutoAdded=true;
+    });
+  }catch(e){console.error('Could not add Pay As You Go to the daily takings view:',e)}
 }
 async function loginRevibe(){
   let email=document.getElementById('loginEmail').value.trim(),password=document.getElementById('loginPassword').value,box=document.getElementById('loginError');

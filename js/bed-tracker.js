@@ -1676,6 +1676,7 @@ function findRecentDuplicateSession(customerId,date,cash,card,account,free,staff
   );
 }
 async function recordBedSession(){
+  if(!(await requireStaffSignIn()))return;
  let date=document.getElementById('sessionDate').value||localDateKey(),customerId=document.getElementById('sessionCustomerId').value||null,c=data.customers.find(x=>x.id===customerId),
      cashMin=+document.getElementById('sessionCashMinutes').value||0,
      cardMin=+document.getElementById('sessionCardMinutes').value||0,
